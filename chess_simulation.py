@@ -10,6 +10,7 @@ MAX_FPS = 60
 LIGHT_SQUARE = (238, 238, 210)
 DARK_SQUARE = (118, 150, 86)
 HIGHLIGHT = (255, 255, 0)
+GAME_OVER_BG = (0, 0, 0, 200)  # Semi-transparent black for game over overlay
 
 # Piece symbols (Unicode)
 PIECE_SYMBOLS = {
@@ -25,6 +26,10 @@ PIECE_NAMES = {
     'bR': 'Black Rook', 'bQ': 'Black Queen', 'bK': 'Black King'
 }
 
+# Move types for promotion
+PROMOTION_PIECES = ['q', 'r', 'b', 'k']  # Queen, Rook, Bishop, Knight
+
+
 # Initial board setup
 INITIAL_BOARD = [
     ['wR', 'wN', 'wB', 'wQ', 'wK', 'wB', 'wN', 'wR'],
@@ -38,6 +43,238 @@ INITIAL_BOARD = [
 ]
 
 
+def is_square_attacked(board, row, col, color):
+    """Check if a square is attacked by the given color.
+
+    Iterates over all pieces of the given color to see if any can attack
+    the specified square. Used for check/checkmate detection.
+    """
+    for r in range(8):
+        for c in range(8):
+            piece = board[r][c]
+            if piece != '--' and piece[0] == color:
+                piece_type = piece[1]
+                if piece_type == 'p':
+                    # Pawn attacks
+                    direction = -1 if color == 'white' else 1
+                    # Pawns attack diagonally forward
+                    attacks = []
+                    if 0 <= r + direction < 8:
+                        if 0 <= c - 1 < 8:
+                            attacks.append((r + direction, c - 1))
+                        if 0 <= c + 1 < 8:
+                            attacks.append((r + direction, c + 1))
+                    for ar, ac in attacks:
+                        if ar == row and ac == col:
+                            return True
+                elif piece_type == 'R':
+                    # Rook slides
+                    for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+                        for k in range(1, 8):
+                            nr, nc = r + dr * k, c + dc * k
+                            if 0 <= nr < 8 and 0 <= nc < 8:
+                                if nr == row and nc == col:
+                                    return True
+                                if board[nr][nc] != '--':
+                                    break
+                            else:
+                                break
+                elif piece_type == 'N':
+                    # Knight L-shaped moves
+                    knight_offsets = [(-2, -1), (-2, 1), (-1, -2), (-1, 2),
+                                      (1, -2), (1, 2), (2, -1), (2, 1)]
+                    for dr, dc in knight_offsets:
+                        nr, nc = r + dr, c + dc
+                        if nr == row and nc == col:
+                            return True
+                elif piece_type == 'B':
+                    # Bishop slides diagonally
+                    for dr, dc in [(-1, -1), (-1, 1), (1, -1), (1, 1)]:
+                        for k in range(1, 8):
+                            nr, nc = r + dr * k, c + dc * k
+                            if 0 <= nr < 8 and 0 <= nc < 8:
+                                if nr == row and nc == col:
+                                    return True
+                                if board[nr][nc] != '--':
+                                    break
+                            else:
+                                break
+                elif piece_type == 'Q':
+                    # Queen slides in all directions
+                    for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1),
+                                   (-1, -1), (-1, 1), (1, -1), (1, 1)]:
+                        for k in range(1, 8):
+                            nr, nc = r + dr * k, c + dc * k
+                            if 0 <= nr < 8 and 0 <= nc < 8:
+                                if nr == row and nc == col:
+                                    return True
+                                if board[nr][nc] != '--':
+                                    break
+                            else:
+                                break
+                elif piece_type == 'K':
+                    # King one-square moves
+                    king_offsets = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+                    for dr, dc in king_offsets:
+                        nr, nc = r + dr, c + dc
+                        if nr == row and nc == col:
+                            return True
+    return False
+
+
+def is_in_check(board, color):
+    """Check if the king of the given color is in check."""
+    # Find the king's position
+    king_row, king_col = None, None
+    for r in range(8):
+        for c in range(8):
+            if board[r][c] == f'{color}K':
+                king_row, king_col = r, c
+                break
+        if king_row is not None:
+            break
+
+    if king_row is None:
+        return False
+
+    # Check if the king square is attacked by the opponent
+    opponent = 'black' if color == 'white' else 'white'
+    return is_square_attacked(board, king_row, king_col, opponent)
+
+
+def is_stalemate(board, color):
+    """Check if the given color is in stalemate (no legal moves and not in check)."""
+    # Generate all legal moves for the color
+    for r in range(8):
+        for c in range(8):
+            piece = board[r][c]
+            if piece != '--' and piece[0] == color:
+                moves = get_valid_moves_simple(board, r, c, color)
+                for move in moves:
+                    # Make the move temporarily
+                    to_r, to_c = move
+                    target = board[to_r][to_c]
+                    board[to_r][to_c] = piece
+                    board[r][c] = '--'
+
+                    # Check if the move leaves the king in check
+                    if not is_in_check(board, color):
+                        # Undo the move
+                        board[r][c] = piece
+                        board[to_r][to_c] = target
+                        return False
+
+                    # Undo the move
+                    board[r][c] = piece
+                    board[to_r][to_c] = target
+
+    # No legal moves found that avoid check - this is stalemate if not in check
+    # But we need to know if we're in check first
+    return not is_in_check(board, color)
+
+
+def get_valid_moves_simple(board, row, col, color):
+    """Get valid moves for a piece at (row, col) for the given color.
+
+    This is a simplified version of get_valid_moves that takes the board
+    and color as parameters, used for check/stalemate detection.
+    """
+    piece = board[row][col]
+    if piece == '--':
+        return []
+
+    piece_color = 'white' if piece[0] == 'w' else 'black'
+    if piece_color != color:
+        return []
+
+    moves = []
+    piece_type = piece[1]
+
+    if piece_type == 'p':  # Pawn
+        # Direction: white pawns move toward row 0, black pawns toward row 7
+        direction = -1 if color == 'white' else 1
+        # Starting row matches INITIAL_BOARD: white pawns at row 1, black pawns at row 6
+        start_row = 1 if color == 'white' else 6
+
+        # Move forward one square
+        if 0 <= row + direction < 8 and board[row + direction][col] == '--':
+            moves.append((row + direction, col))
+            # Double push from starting position (only if within bounds)
+            if row == start_row and 0 <= row + 2 * direction < 8 and board[row + 2 * direction][col] == '--':
+                moves.append((row + 2 * direction, col))
+
+        # Captures (forward-diagonal)
+        for dc in [-1, 1]:
+            nc = col + dc
+            nr = row + direction
+            if 0 <= nr < 8 and 0 <= nc < 8:
+                target = board[nr][nc]
+                if target != '--' and (target[0] != color):
+                    moves.append((nr, nc))
+
+    elif piece_type == 'R':
+        moves.extend(_slide_moves_simple(board, row, col, [(-1, 0), (1, 0), (0, -1), (0, 1)]))
+    elif piece_type == 'N':
+        moves.extend(_knight_moves_simple(board, row, col))
+    elif piece_type == 'B':
+        moves.extend(_slide_moves_simple(board, row, col, [(-1, -1), (-1, 1), (1, -1), (1, 1)]))
+    elif piece_type == 'Q':
+        moves.extend(_slide_moves_simple(board, row, col, [
+            (-1, 0), (1, 0), (0, -1), (0, 1),
+            (-1, -1), (-1, 1), (1, -1), (1, 1)
+        ]))
+    elif piece_type == 'K':
+        moves.extend(_king_moves_simple(board, row, col))
+
+    return moves
+
+
+def _slide_moves_simple(board, row, col, directions):
+    """Slide in given directions until hitting a piece or board edge."""
+    moves = []
+    for dr, dc in directions:
+        r, c = row + dr, col + dc
+        while 0 <= r < 8 and 0 <= c < 8:
+            target = board[r][c]
+            if target == '--':
+                moves.append((r, c))
+            else:
+                # Can capture opponent piece
+                if target[0] != color:
+                    moves.append((r, c))
+                break
+            r += dr
+            c += dc
+    return moves
+
+
+def _knight_moves_simple(board, row, col):
+    """Knight L-shaped moves."""
+    moves = []
+    knight_offsets = [(-2, -1), (-2, 1), (-1, -2), (-1, 2),
+                      (1, -2), (1, 2), (2, -1), (2, 1)]
+    for dr, dc in knight_offsets:
+        r, c = row + dr, col + dc
+        if 0 <= r < 8 and 0 <= c < 8:
+            target = board[r][c]
+            if target == '--' or target[0] != color:
+                moves.append((r, c))
+    return moves
+
+
+def _king_moves_simple(board, row, col):
+    """King one-square moves in any direction."""
+    moves = []
+    king_offsets = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+    for dr, dc in king_offsets:
+        r, c = row + dr, col + dc
+        if 0 <= r < 8 and 0 <= c < 8:
+            target = board[r][c]
+            if target == '--' or target[0] != color:
+                moves.append((r, c))
+    return moves
+
+
 class ChessGame:
     def __init__(self):
         self.board = [row[:] for row in INITIAL_BOARD]
@@ -46,6 +283,7 @@ class ChessGame:
         self.turn = 'white'  # 'white' or 'black'
         self.game_over = False
         self.message = ""
+        self.move_history = []  # Stack for undo functionality
         
         # Initialize pygame
         pygame.init()
@@ -53,6 +291,11 @@ class ChessGame:
         pygame.display.set_caption("Chess Simulation")
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 32)
+        
+        # Pre-render static text elements
+        self.turn_text = self.font.render(f"Turn: {self.turn.capitalize()}", True, (255, 255, 255))
+        self.inst_text = self.font.render("Click piece to select, click square to move", True, (200, 200, 200))
+        self.inst_text_rect = self.inst_text.get_rect(topleft=(10, 10))
         
     def draw_board(self):
         """Draw the chess board."""
@@ -107,18 +350,17 @@ class ChessGame:
             return []
         
         moves = []
-        # Simple movement - just one square forward for pawns as placeholder
-        # In a full implementation, would need proper move generation
         
         if piece[1] == 'p':  # Pawn
             direction = -1 if piece_color == 'white' else 1
-            start_row = 6 if piece_color == 'white' else 1
+            # Starting row matches INITIAL_BOARD: white pawns at row 1, black pawns at row 6
+            start_row = 1 if piece_color == 'white' else 6
             
             # Move forward one square
             if 0 <= row + direction < 8 and self.board[row + direction][col] == '--':
                 moves.append((row + direction, col))
-                # Double push from starting position
-                if row == start_row and self.board[row + 2 * direction][col] == '--':
+                # Double push from starting position (only if within bounds)
+                if row == start_row and 0 <= row + 2 * direction < 8 and self.board[row + 2 * direction][col] == '--':
                     moves.append((row + 2 * direction, col))
             
             # Captures (just forward-diagonal for simplicity)
@@ -190,24 +432,156 @@ class ChessGame:
         return moves
     
     def make_move(self, from_sq, to_sq):
-        """Make a move on the board."""
+        """Make a move on the board.
+        
+        Validates the move is legal, then executes it and records it
+        in the move history for undo support.
+        """
         from_row, from_col = from_sq
         to_row, to_col = to_sq
         
         piece = self.board[from_row][from_col]
         
-        # Check if target has a piece we can capture
+        # Validate the move is in legal moves
+        if to_sq not in self.legal_moves:
+            self.message = f"Invalid move: {from_sq} to {to_sq}"
+            return False
+        
+        # Capture piece if present
         captured = self.board[to_row][to_col]
         
         # Move the piece
         self.board[to_row][to_col] = piece
         self.board[from_row][from_col] = '--'
         
+        # Record move in history for undo
+        self.move_history.append({
+            'from': from_sq,
+            'to': to_sq,
+            'piece': piece,
+            'captured': captured,
+            'promoted_from': None
+        })
+        
+        # Handle pawn promotion
+        piece_type = piece[1]
+        piece_color = self.get_piece_color(piece)
+        if piece_type == 'p':
+            # Promote when pawn reaches the far rank
+            # White pawn promotes on rank 8 (row 0), black pawn on rank 1 (row 7)
+            if (piece_color == 'white' and to_row == 0) or (piece_color == 'black' and to_row == 7):
+                # Promote to queen by default
+                self.board[to_row][to_col] = 'wQ' if piece_color == 'white' else 'bQ'
+                self.message = f"Pawn promoted to Queen at {to_sq}"
+            else:
+                self.message = f"Moved {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
+        else:
+            self.message = f"Moved {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
+        
         # Switch turn
         self.turn = 'black' if self.turn == 'white' else 'white'
         
-        self.message = f"Moved {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
+        # Clear legal moves and selected square
+        self.legal_moves = []
+        self.selected_square = None
+        
+        # Check for game over conditions
+        self._check_game_over()
+        
         return True
+    
+    def _check_game_over(self):
+        """Check for checkmate, stalemate, or draw conditions."""
+        current_color = self.turn
+        
+        # Check if the current player is in checkmate
+        if is_in_check(self.board, current_color):
+            # Player is in check - check if they have any legal moves
+            has_legal_moves = False
+            for r in range(8):
+                for c in range(8):
+                    piece = self.board[r][c]
+                    if piece != '--' and self.get_piece_color(piece) == current_color:
+                        moves = self.get_valid_moves(r, c)
+                        for move in moves:
+                            # Simulate the move
+                            to_r, to_c = move
+                            target = self.board[to_r][to_c]
+                            self.board[to_r][to_c] = piece
+                            self.board[r][c] = '--'
+                            
+                            # Check if king is still in check after the move
+                            if not is_in_check(self.board, current_color):
+                                has_legal_moves = True
+                                # Undo the move
+                                self.board[r][c] = piece
+                                self.board[to_r][to_c] = target
+                                break
+                            
+                            # Undo the move
+                            self.board[r][c] = piece
+                            self.board[to_r][to_c] = target
+                        
+                        if has_legal_moves:
+                            break
+                
+                if has_legal_moves:
+                    break
+            
+            if not has_legal_moves:
+                # Checkmate!
+                self.game_over = True
+                winner = 'black' if current_color == 'white' else 'white'
+                self.message = f"Checkmate! {winner.capitalize()} wins!"
+        elif is_stalemate(self.board, current_color):
+            # Stalemate - no legal moves and not in check
+            self.game_over = True
+            self.message = "Stalemate! Game drawn."
+    
+    def undo_move(self):
+        """Undo the last move from the move history."""
+        if not self.move_history:
+            self.message = "No moves to undo."
+            return False
+        
+        move = self.move_history.pop()
+        from_sq = move['from']
+        to_sq = move['to']
+        piece = move['piece']
+        captured = move['captured']
+        
+        from_row, from_col = from_sq
+        to_row, to_col = to_sq
+        
+        # Restore the piece to its original square
+        self.board[from_row][from_col] = piece
+        # Remove the piece from the destination square
+        self.board[to_row][to_col] = captured
+        
+        # Switch turn back
+        self.turn = 'black' if self.turn == 'white' else 'white'
+        
+        # Clear legal moves and selected square
+        self.legal_moves = []
+        self.selected_square = None
+        
+        # Update message
+        self.message = f"Undid {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
+        
+        # Re-check game over state since turn changed
+        self._check_game_over()
+        
+        return True
+    
+    def reset_game(self):
+        """Reset the game to the initial state."""
+        self.board = [row[:] for row in INITIAL_BOARD]
+        self.selected_square = None
+        self.legal_moves = []
+        self.turn = 'white'
+        self.game_over = False
+        self.message = ""
+        self.move_history = []
     
     def handle_click(self, pos):
         """Handle mouse click."""
@@ -226,23 +600,33 @@ class ChessGame:
             piece = self.board[row][col]
             piece_color = self.get_piece_color(piece)
             
-            # Only select own pieces
-            if piece_color == self.turn or piece == '--':
+            # Only select own pieces or empty squares (for deselect)
+            if piece_color == self.turn:
                 self.selected_square = square
                 self.legal_moves = self.get_valid_moves(row, col)
+            elif piece == '--':
+                # Empty square but something was selected - try to move
+                if self.selected_square is not None:
+                    # Try to make a move to this square
+                    if square in self.legal_moves:
+                        self.make_move(self.selected_square, square)
+                    else:
+                        # Deselect since the move is invalid
+                        self.selected_square = None
+                        self.legal_moves = []
             else:
-                # Select opponent piece (show possible moves anyway)
+                # Opponent piece - show possible moves for informational purposes
                 self.selected_square = square
                 self.legal_moves = self.get_valid_moves(row, col)
     
     def handle_key(self, key):
         """Handle keyboard input."""
         if key == pygame.K_z:
-            # Undo last move (simple implementation)
-            pass
+            # Undo last move
+            self.undo_move()
         elif key == pygame.K_r:
             # Reset game
-            self.__init__()
+            self.reset_game()
     
     def run(self):
         """Main game loop."""
@@ -263,32 +647,49 @@ class ChessGame:
                         square = self.get_square_from_pos(pos)
                         if square in self.legal_moves:
                             self.make_move(self.selected_square, square)
-                            self.selected_square = None
-                            self.legal_moves = []
                 
                 elif event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
                         running = False
+                    elif event.key == pygame.K_z:
+                        self.undo_move()
                     elif event.key == pygame.K_r:
-                        self.__init__()
+                        self.reset_game()
             
             # Drawing
             self.screen.fill((0, 0, 0))  # Clear with black
             self.draw_board()
             
-            # Turn indicator
-            turn_text = self.font.render(f"Turn: {self.turn.capitalize()}", True, (255, 255, 255))
-            self.screen.blit(turn_text, (10, HEIGHT - 50))
+            # Highlight game over
+            if self.game_over:
+                overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+                overlay.fill(GAME_OVER_BG)
+                self.screen.blit(overlay, (0, 0))
+                
+                # Game over text
+                go_font = pygame.font.Font(None, 64)
+                go_text = go_font.render(self.message, True, (255, 255, 0))
+                go_rect = go_text.get_rect(center=(WIDTH // 2, HEIGHT // 2))
+                self.screen.blit(go_text, go_rect)
+                
+                # Restart instruction
+                restart_font = pygame.font.Font(None, 32)
+                restart_text = restart_font.render("Press R to restart or Z to undo", True, (255, 255, 255))
+                restart_rect = restart_text.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 50))
+                self.screen.blit(restart_text, restart_rect)
+            else:
+                # Turn indicator
+                turn_text = self.font.render(f"Turn: {self.turn.capitalize()}", True, (255, 255, 255))
+                self.screen.blit(turn_text, (10, HEIGHT - 50))
             
             # Instructions
-            inst_text = self.font.render("Click piece to select, click square to move", True, (200, 200, 200))
-            self.screen.blit(inst_text, (10, 10))
+            self.screen.blit(self.inst_text, self.inst_text_rect)
             
             # Message
-            if self.message:
+            if self.message and not self.game_over:
                 msg_text = self.font.render(self.message, True, (255, 255, 0))
                 self.screen.blit(msg_text, (10, HEIGHT - 100))
-            
+                
             pygame.display.flip()
             self.clock.tick(MAX_FPS)
         
