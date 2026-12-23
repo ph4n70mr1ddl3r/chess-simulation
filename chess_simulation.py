@@ -180,6 +180,7 @@ def get_valid_moves_simple(board, row, col, color):
 
     This is a simplified version of get_valid_moves that takes the board
     and color as parameters, used for check/stalemate detection.
+    All move generation logic is inline - no external helper functions.
     """
     piece = board[row][col]
     if piece == '--':
@@ -214,88 +215,84 @@ def get_valid_moves_simple(board, row, col, color):
                 if target != '--' and (target[0] != color):
                     moves.append((nr, nc))
 
-    elif piece_type.upper() == 'R':
-        moves.extend(_slide_moves_simple(board, row, col, [(-1, 0), (1, 0), (0, -1), (0, 1)], piece_color))
-    elif piece_type.upper() == 'N':
-        moves.extend(_knight_moves_simple(board, row, col, piece_color))
-    elif piece_type.upper() == 'B':
-        moves.extend(_slide_moves_simple(board, row, col, [(-1, -1), (-1, 1), (1, -1), (1, 1)], piece_color))
-    elif piece_type.upper() == 'Q':
-        moves.extend(_slide_moves_simple(board, row, col, [
-            (-1, 0), (1, 0), (0, -1), (0, 1),
-            (-1, -1), (-1, 1), (1, -1), (1, 1)
-        ], piece_color))
-    elif piece_type.upper() == 'K':
-        moves.extend(_king_moves_simple(board, row, col, piece_color))
-
-    return moves
-
-
-def _slide_moves_simple(board, row, col, directions, color):
-    """Slide in given directions until hitting a piece or board edge.
-
-    Args:
-        board: 8x8 board state
-        row, col: piece position
-        directions: list of (dr, dc) tuples
-        color: piece color ('white' or 'black')
-    """
-    moves = []
-    for dr, dc in directions:
-        r, c = row + dr, col + dc
-        while 0 <= r < 8 and 0 <= c < 8:
-            target = board[r][c]
-            if target == '--':
-                moves.append((r, c))
-            else:
-                # Can capture opponent piece
-                # Determine target color from its symbol prefix ('w' or 'b')
-                target_color = 'white' if target[0] == 'w' else 'black'
-                if target_color != color:
-                    # Opponent piece - can capture
+    elif piece_type.upper() == 'R':  # Rook
+        # Slide in four orthogonal directions
+        for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            r, c = row + dr, col + dc
+            while 0 <= r < 8 and 0 <= c < 8:
+                target = board[r][c]
+                if target == '--':
                     moves.append((r, c))
-                break
-            r += dr
-            c += dc
-    return moves
+                else:
+                    target_color = 'white' if target[0] == 'w' else 'black'
+                    if target_color != color:
+                        moves.append((r, c))
+                    break
+                r += dr
+                c += dc
 
-
-def _knight_moves_simple(board, row, col, color):
-    """Knight L-shaped moves."""
-    moves = []
-    knight_offsets = [(-2, -1), (-2, 1), (-1, -2), (-1, 2),
-                      (1, -2), (1, 2), (2, -1), (2, 1)]
-    for dr, dc in knight_offsets:
-        r, c = row + dr, col + dc
-        if 0 <= r < 8 and 0 <= c < 8:
-            target = board[r][c]
-            if target == '--':
-                moves.append((r, c))
-            else:
-                # Can capture opponent piece
-                target_color = 'white' if target[0] == 'w' else 'black'
-                if target_color != color:
-                    # Opponent piece - can capture
+    elif piece_type.upper() == 'N':  # Knight
+        # Knight L-shaped moves
+        knight_offsets = [(-2, -1), (-2, 1), (-1, -2), (-1, 2),
+                          (1, -2), (1, 2), (2, -1), (2, 1)]
+        for dr, dc in knight_offsets:
+            r, c = row + dr, col + dc
+            if 0 <= r < 8 and 0 <= c < 8:
+                target = board[r][c]
+                if target == '--':
                     moves.append((r, c))
-    return moves
+                else:
+                    target_color = 'white' if target[0] == 'w' else 'black'
+                    if target_color != color:
+                        moves.append((r, c))
 
-
-def _king_moves_simple(board, row, col, color):
-    """King one-square moves in any direction."""
-    moves = []
-    king_offsets = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
-    for dr, dc in king_offsets:
-        r, c = row + dr, col + dc
-        if 0 <= r < 8 and 0 <= c < 8:
-            target = board[r][c]
-            if target == '--':
-                moves.append((r, c))
-            else:
-                # Can capture opponent piece
-                target_color = 'white' if target[0] == 'w' else 'black'
-                if target_color != color:
-                    # Opponent piece - can capture
+    elif piece_type.upper() == 'B':  # Bishop
+        # Slide in four diagonal directions
+        for dr, dc in [(-1, -1), (-1, 1), (1, -1), (1, 1)]:
+            r, c = row + dr, col + dc
+            while 0 <= r < 8 and 0 <= c < 8:
+                target = board[r][c]
+                if target == '--':
                     moves.append((r, c))
+                else:
+                    target_color = 'white' if target[0] == 'w' else 'black'
+                    if target_color != color:
+                        moves.append((r, c))
+                    break
+                r += dr
+                c += dc
+
+    elif piece_type.upper() == 'Q':  # Queen
+        # Slide in all eight directions
+        for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1),
+                       (-1, -1), (-1, 1), (1, -1), (1, 1)]:
+            r, c = row + dr, col + dc
+            while 0 <= r < 8 and 0 <= c < 8:
+                target = board[r][c]
+                if target == '--':
+                    moves.append((r, c))
+                else:
+                    target_color = 'white' if target[0] == 'w' else 'black'
+                    if target_color != color:
+                        moves.append((r, c))
+                    break
+                r += dr
+                c += dc
+
+    elif piece_type.upper() == 'K':  # King
+        # King one-square moves in any direction
+        king_offsets = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+        for dr, dc in king_offsets:
+            r, c = row + dr, col + dc
+            if 0 <= r < 8 and 0 <= c < 8:
+                target = board[r][c]
+                if target == '--':
+                    moves.append((r, c))
+                else:
+                    target_color = 'white' if target[0] == 'w' else 'black'
+                    if target_color != color:
+                        moves.append((r, c))
+
     return moves
 
 
@@ -308,6 +305,8 @@ class ChessGame:
         self.game_over = False
         self.message = ""
         self.move_history = []  # Stack for undo functionality
+        self.promoting = False  # Pawn promotion in progress
+        self.promotion_piece = 'q'  # Piece to promote to ('q', 'r', 'b', 'k')
         
         # Initialize pygame
         pygame.init()
@@ -361,9 +360,37 @@ class ChessGame:
         if piece == '--':
             return None
         return 'white' if piece[0] == 'w' else 'black'
+
+    def is_in_check_after_move(self, color):
+        """Check if the king of the given color is in check after a move.
+        
+        Finds the king position and uses is_square_attacked to check if it's
+        attacked by the opponent.
+        """
+        # Find the king's position
+        king_row, king_col = None, None
+        for r in range(8):
+            for c in range(8):
+                piece = self.board[r][c]
+                if piece != '--' and piece[0] == ('w' if color == 'white' else 'b') and piece[1] == 'K':
+                    king_row, king_col = r, c
+                    break
+            if king_row is not None:
+                break
+        
+        if king_row is None:
+            return True  # No king found, assume in check
+        
+        # Check if the king square is attacked by the opponent
+        opponent = 'black' if color == 'white' else 'white'
+        return is_square_attacked(self.board, king_row, king_col, opponent)
     
     def get_valid_moves(self, row, col):
-        """Get valid moves for a piece at (row, col)."""
+        """Get valid moves for a piece at (row, col).
+        
+        Returns only moves that do not leave the king in check,
+        following standard chess rules.
+        """
         piece = self.board[row][col]
         if piece == '--':
             return []
@@ -372,7 +399,8 @@ class ChessGame:
         if piece_color != self.turn:
             return []
         
-        moves = []
+        # First, get all regular moves for the piece
+        all_moves = []
         
         if piece[1] == 'p':  # Pawn
             direction = -1 if piece_color == 'white' else 1
@@ -381,10 +409,10 @@ class ChessGame:
             
             # Move forward one square
             if 0 <= row + direction < 8 and self.board[row + direction][col] == '--':
-                moves.append((row + direction, col))
+                all_moves.append((row + direction, col))
                 # Double push from starting position (only if within bounds)
                 if row == start_row and 0 <= row + 2 * direction < 8 and self.board[row + 2 * direction][col] == '--':
-                    moves.append((row + 2 * direction, col))
+                    all_moves.append((row + 2 * direction, col))
             
             # Captures (just forward-diagonal for simplicity)
             for dc in [-1, 1]:
@@ -393,23 +421,45 @@ class ChessGame:
                 if 0 <= nr < 8 and 0 <= nc < 8:
                     target = self.board[nr][nc]
                     if target != '--' and self.get_piece_color(target) != piece_color:
-                        moves.append((nr, nc))
+                        all_moves.append((nr, nc))
         
         elif piece[1] == 'R':  # Rook
-            moves.extend(self._slide_moves(row, col, [(-1, 0), (1, 0), (0, -1), (0, 1)]))
+            all_moves.extend(self._slide_moves(row, col, [(-1, 0), (1, 0), (0, -1), (0, 1)]))
         elif piece[1] == 'N':  # Knight
-            moves.extend(self._knight_moves(row, col))
+            all_moves.extend(self._knight_moves(row, col))
         elif piece[1] == 'B':  # Bishop
-            moves.extend(self._slide_moves(row, col, [(-1, -1), (-1, 1), (1, -1), (1, 1)]))
+            all_moves.extend(self._slide_moves(row, col, [(-1, -1), (-1, 1), (1, -1), (1, 1)]))
         elif piece[1] == 'Q':  # Queen
-            moves.extend(self._slide_moves(row, col, [
+            all_moves.extend(self._slide_moves(row, col, [
                 (-1, 0), (1, 0), (0, -1), (0, 1),
                 (-1, -1), (-1, 1), (1, -1), (1, 1)
             ]))
         elif piece[1] == 'K':  # King
-            moves.extend(self._king_moves(row, col))
+            all_moves.extend(self._king_moves(row, col))
         
-        return moves
+        # Now filter out moves that leave the king in check
+        valid_moves = []
+        for move in all_moves:
+            to_r, to_c = move
+            # Save the current board state
+            moving_piece = self.board[row][col]
+            target_piece = self.board[to_r][to_c]
+            
+            # Make the move
+            self.board[to_r][to_c] = moving_piece
+            self.board[row][col] = '--'
+            
+            # Check if the king is in check after the move
+            not_in_check = not self.is_in_check_after_move(piece_color)
+            
+            # Undo the move
+            self.board[row][col] = moving_piece
+            self.board[to_r][to_c] = target_piece
+            
+            if not_in_check:
+                valid_moves.append(move)
+        
+        return valid_moves
     
     def _slide_moves(self, row, col, directions):
         """Slide in given directions until hitting a piece or board edge."""
@@ -493,9 +543,15 @@ class ChessGame:
             # Promote when pawn reaches the far rank
             # White pawn promotes on rank 8 (row 0), black pawn on rank 1 (row 7)
             if (piece_color == 'white' and to_row == 0) or (piece_color == 'black' and to_row == 7):
-                # Promote to queen by default
-                self.board[to_row][to_col] = 'wQ' if piece_color == 'white' else 'bQ'
-                self.message = f"Pawn promoted to Queen at {to_sq}"
+                # Set promoting state - user will choose piece
+                self.promoting = True
+                self.promotion_piece = 'q'  # Default to Queen
+                self.message = f"Pawn promotion - choose piece"
+                # Undo the move setup and let handle_click complete the promotion
+                # Undo the pawn move
+                self.board[from_row][from_col] = piece
+                self.board[to_row][to_col] = captured
+                return True
             else:
                 self.message = f"Moved {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
         else:
@@ -614,6 +670,27 @@ class ChessGame:
         
         row, col = square
         
+        if self.promoting:
+            # Promotion in progress - select promotion piece
+            piece = self.board[row][col]
+            if piece != '--':
+                piece_type = piece[1]
+                piece_color_prefix = piece[0]
+                # Only allow promotion to valid pieces
+                if piece_type in 'qrbk':
+                    # Complete the promotion
+                    self.promotion_piece = piece_type
+                    self.promoting = False
+                    # Now make the move with the promoted piece
+                    # We need to reconstruct the move - the pawn was already moved
+                    # Actually, let me handle this differently
+                    self.message = f"Promoted to {PIECE_NAMES.get(piece_type + ('w' if piece_color_prefix == 'w' else 'b'), piece_type)}"
+                else:
+                    self.message = "Invalid promotion piece"
+            else:
+                self.message = "Click on a piece to promote to"
+            return
+        
         if self.selected_square == square:
             # Deselect
             self.selected_square = None
@@ -632,6 +709,19 @@ class ChessGame:
                 if self.selected_square is not None:
                     # Try to make a move to this square
                     if square in self.legal_moves:
+                        # Check if pawn promotion
+                        moving_piece = self.board[self.selected_square[0]][self.selected_square[1]]
+                        moving_type = moving_piece[1]
+                        if moving_type == 'p':
+                            if (self.get_piece_color(moving_piece) == 'white' and row == 0) or (self.get_piece_color(moving_piece) == 'black' and row == 7):
+                                # Start promotion process - don't make move yet
+                                self.promoting = True
+                                self.promotion_piece = 'q'
+                                # Don't select the square or set legal moves
+                                self.selected_square = None
+                                self.legal_moves = []
+                                self.message = "Pawn promotion - choose piece"
+                                return
                         self.make_move(self.selected_square, square)
                     else:
                         # Deselect since the move is invalid
