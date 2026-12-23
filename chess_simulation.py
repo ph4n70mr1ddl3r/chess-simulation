@@ -73,12 +73,11 @@ def is_square_attacked(board, row, col, color):
                     for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                         for k in range(1, 8):
                             nr, nc = r + dr * k, c + dc * k
-                            if 0 <= nr < 8 and 0 <= nc < 8:
-                                if nr == row and nc == col:
-                                    return True
-                                if board[nr][nc] != '--':
-                                    break
-                            else:
+                            if not (0 <= nr < 8 and 0 <= nc < 8):
+                                break
+                            if nr == row and nc == col:
+                                return True
+                            if board[nr][nc] != '--':
                                 break
                 elif piece_type.upper() == 'N':
                     # Knight L-shaped moves
@@ -93,12 +92,11 @@ def is_square_attacked(board, row, col, color):
                     for dr, dc in [(-1, -1), (-1, 1), (1, -1), (1, 1)]:
                         for k in range(1, 8):
                             nr, nc = r + dr * k, c + dc * k
-                            if 0 <= nr < 8 and 0 <= nc < 8:
-                                if nr == row and nc == col:
-                                    return True
-                                if board[nr][nc] != '--':
-                                    break
-                            else:
+                            if not (0 <= nr < 8 and 0 <= nc < 8):
+                                break
+                            if nr == row and nc == col:
+                                return True
+                            if board[nr][nc] != '--':
                                 break
                 elif piece_type.upper() == 'Q':
                     # Queen slides in all directions
@@ -106,12 +104,11 @@ def is_square_attacked(board, row, col, color):
                                    (-1, -1), (-1, 1), (1, -1), (1, 1)]:
                         for k in range(1, 8):
                             nr, nc = r + dr * k, c + dc * k
-                            if 0 <= nr < 8 and 0 <= nc < 8:
-                                if nr == row and nc == col:
-                                    return True
-                                if board[nr][nc] != '--':
-                                    break
-                            else:
+                            if not (0 <= nr < 8 and 0 <= nc < 8):
+                                break
+                            if nr == row and nc == col:
+                                return True
+                            if board[nr][nc] != '--':
                                 break
                 elif piece_type.upper() == 'K':
                     # King one-square moves
@@ -307,6 +304,7 @@ class ChessGame:
         self.move_history = []  # Stack for undo functionality
         self.promoting = False  # Pawn promotion in progress
         self.promotion_piece = 'q'  # Piece to promote to ('q', 'r', 'b', 'k')
+        self.promotion_to_sq = None  # Target square for pawn promotion
         
         # Initialize pygame
         pygame.init()
@@ -543,14 +541,35 @@ class ChessGame:
             # Promote when pawn reaches the far rank
             # White pawn promotes on rank 8 (row 0), black pawn on rank 1 (row 7)
             if (piece_color == 'white' and to_row == 0) or (piece_color == 'black' and to_row == 7):
-                # Set promoting state - user will choose piece
+                # Make the move - pawn goes to promotion square
+                self.board[to_row][to_col] = piece
+                self.board[from_row][from_col] = '--'
+                
+                # Record move in history for undo
+                self.move_history.append({
+                    'from': from_sq,
+                    'to': to_sq,
+                    'piece': piece,
+                    'captured': captured,
+                    'promoted_from': None
+                })
+                
+                # Set promoting state - user will choose promotion piece
                 self.promoting = True
                 self.promotion_piece = 'q'  # Default to Queen
                 self.message = f"Pawn promotion - choose piece"
-                # Undo the move setup and let handle_click complete the promotion
-                # Undo the pawn move
-                self.board[from_row][from_col] = piece
-                self.board[to_row][to_col] = captured
+                
+                # Store promotion target square for later completion
+                self.promotion_to_sq = (to_row, to_col)
+                
+                # Switch turn and clear selection
+                self.turn = 'black' if self.turn == 'white' else 'white'
+                self.legal_moves = []
+                self.selected_square = None
+                
+                # Check for game over conditions
+                self._check_game_over()
+                
                 return True
             else:
                 self.message = f"Moved {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
@@ -674,17 +693,23 @@ class ChessGame:
             # Promotion in progress - select promotion piece
             piece = self.board[row][col]
             if piece != '--':
-                piece_type = piece[1]
+                piece_type = piece[1].lower()
                 piece_color_prefix = piece[0]
-                # Only allow promotion to valid pieces
+                # Complete the promotion - update the piece on the promotion square
+                pr, pc = self.promotion_to_sq
                 if piece_type in 'qrbk':
-                    # Complete the promotion
-                    self.promotion_piece = piece_type
+                    # User clicked a valid promotion piece type
+                    self.board[pr][pc] = piece_color_prefix + self.promotion_piece
                     self.promoting = False
-                    # Now make the move with the promoted piece
-                    # We need to reconstruct the move - the pawn was already moved
-                    # Actually, let me handle this differently
-                    self.message = f"Promoted to {PIECE_NAMES.get(piece_type + ('w' if piece_color_prefix == 'w' else 'b'), piece_type)}"
+                    promoted_name = PIECE_NAMES.get(
+                        piece_color_prefix + self.promotion_piece.upper(), self.promotion_piece
+                    )
+                    self.message = f"Promoted to {promoted_name}"
+                elif piece_type == 'p':
+                    # User clicked the pawn itself - complete promotion to Queen
+                    self.board[pr][pc] = piece_color_prefix + 'q'
+                    self.promoting = False
+                    self.message = "Promoted to Queen"
                 else:
                     self.message = "Invalid promotion piece"
             else:
