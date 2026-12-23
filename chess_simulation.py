@@ -167,8 +167,8 @@ def is_stalemate(board, color):
                     board[r][c] = piece
                     board[to_r][to_c] = target
 
-    # No legal moves found that avoid check - this is stalemate if not in check
-    # But we need to know if we're in check first
+    # No legal moves found that avoid check.
+    # If the king is in check, it's checkmate; if not, it's stalemate.
     return not is_in_check(board, color)
 
 
@@ -305,6 +305,10 @@ class ChessGame:
         self.promoting = False  # Pawn promotion in progress
         self.promotion_piece = 'q'  # Piece to promote to ('q', 'r', 'b', 'k')
         self.promotion_to_sq = None  # Target square for pawn promotion
+        # Castling tracking
+        self.king_has_moved = {'white': False, 'black': False}
+        self.rook_has_moved = {'white': {'king': False, 'queen': False},
+                                 'black': {'king': False, 'queen': False}}
         
         # Initialize pygame
         pygame.init()
@@ -434,6 +438,43 @@ class ChessGame:
             ]))
         elif piece[1] == 'K':  # King
             all_moves.extend(self._king_moves(row, col))
+            
+            # Add castling moves
+            # Conditions: king and rook haven't moved, no pieces between them, king not in check
+            if not self.king_has_moved[piece_color]:
+                # King-side castling
+                if not self.rook_has_moved[piece_color]['king']:
+                    # Check squares between king and king-side rook are empty
+                    # White: king at (7,4), rook at (7,7), check (7,5) and (7,6)
+                    # Black: king at (0,4), rook at (0,7), check (0,5) and (0,6)
+                    king_col = col
+                    path_clear = True
+                    for c in range(king_col + 1, 7):  # squares between king and rook
+                        if self.board[row][c] != '--':
+                            path_clear = False
+                            break
+                    if path_clear:
+                        # King moves two squares toward rook
+                        castling_king_move = (row, king_col + 2)
+                        if castling_king_move not in all_moves:
+                            all_moves.append(castling_king_move)
+                
+                # Queen-side castling
+                if not self.rook_has_moved[piece_color]['queen']:
+                    # Check squares between king and queen-side rook are empty
+                    # White: king at (7,4), rook at (7,0), check squares 1,2,3
+                    # Black: king at (0,4), rook at (0,0), check squares 1,2,3
+                    king_col = col
+                    path_clear = True
+                    for c in range(1, king_col):  # squares between king and queen-side rook
+                        if self.board[row][c] != '--':
+                            path_clear = False
+                            break
+                    if path_clear:
+                        # King moves two squares toward queen-side rook
+                        castling_king_move = (row, king_col - 2)
+                        if castling_king_move not in all_moves:
+                            all_moves.append(castling_king_move)
         
         # Now filter out moves that leave the king in check
         valid_moves = []
@@ -525,14 +566,41 @@ class ChessGame:
         self.board[to_row][to_col] = piece
         self.board[from_row][from_col] = '--'
         
+        # Handle castling: if king moves 2 squares, also move the rook
+        rook_moved = False
+        rook_from = None
+        rook_to = None
+        if piece[1] == 'K' and abs(to_col - from_col) == 2:
+            # Castling: move the rook
+            if to_col == from_col + 2:  # kingside (king moves right 2 squares)
+                rook_piece = self.board[from_row][7]
+                if rook_piece != '--':
+                    rook_from = (from_row, 7)
+                    rook_to = (from_row, 5)
+                    self.board[from_row][5] = rook_piece
+                    self.board[from_row][7] = '--'
+                    rook_moved = True
+            elif to_col == from_col - 2:  # queenside (king moves left 2 squares)
+                rook_piece = self.board[from_row][0]
+                if rook_piece != '--':
+                    rook_from = (from_row, 0)
+                    rook_to = (from_row, 3)
+                    self.board[from_row][3] = rook_piece
+                    self.board[from_row][0] = '--'
+                    rook_moved = True
+        
         # Record move in history for undo
-        self.move_history.append({
+        undo_info = {
             'from': from_sq,
             'to': to_sq,
             'piece': piece,
             'captured': captured,
-            'promoted_from': None
-        })
+            'promoted_from': None,
+            'rook_from': rook_from,
+            'rook_to': rook_to,
+            'rook_moved': rook_moved
+        }
+        self.move_history.append(undo_info)
         
         # Handle pawn promotion
         piece_type = piece[1]
@@ -541,40 +609,23 @@ class ChessGame:
             # Promote when pawn reaches the far rank
             # White pawn promotes on rank 8 (row 0), black pawn on rank 1 (row 7)
             if (piece_color == 'white' and to_row == 0) or (piece_color == 'black' and to_row == 7):
-                # Make the move - pawn goes to promotion square
-                self.board[to_row][to_col] = piece
-                self.board[from_row][from_col] = '--'
-                
-                # Record move in history for undo
-                self.move_history.append({
-                    'from': from_sq,
-                    'to': to_sq,
-                    'piece': piece,
-                    'captured': captured,
-                    'promoted_from': None
-                })
-                
                 # Set promoting state - user will choose promotion piece
                 self.promoting = True
                 self.promotion_piece = 'q'  # Default to Queen
-                self.message = f"Pawn promotion - choose piece"
-                
-                # Store promotion target square for later completion
                 self.promotion_to_sq = (to_row, to_col)
-                
-                # Switch turn and clear selection
-                self.turn = 'black' if self.turn == 'white' else 'white'
-                self.legal_moves = []
-                self.selected_square = None
-                
-                # Check for game over conditions
-                self._check_game_over()
-                
-                return True
-            else:
-                self.message = f"Moved {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
+                self.message = f"Pawn promotion - choose piece"
         else:
             self.message = f"Moved {PIECE_NAMES.get(piece, piece)} from {from_sq} to {to_sq}"
+        
+        # Track king and rook moves for castling
+        if piece[1] == 'K':
+            self.king_has_moved[piece_color] = True
+        if piece[1] == 'R':
+            # Determine which rook moved (king-side or queen-side)
+            if from_col == 0:
+                self.rook_has_moved[piece_color]['queen'] = True
+            elif from_col == 7:
+                self.rook_has_moved[piece_color]['king'] = True
         
         # Switch turn
         self.turn = 'black' if self.turn == 'white' else 'white'
@@ -647,6 +698,9 @@ class ChessGame:
         to_sq = move['to']
         piece = move['piece']
         captured = move['captured']
+        rook_from = move.get('rook_from')
+        rook_to = move.get('rook_to')
+        rook_moved = move.get('rook_moved', False)
         
         from_row, from_col = from_sq
         to_row, to_col = to_sq
@@ -655,6 +709,16 @@ class ChessGame:
         self.board[from_row][from_col] = piece
         # Remove the piece from the destination square
         self.board[to_row][to_col] = captured
+        
+        # Restore the rook if it moved during castling
+        if rook_moved and rook_from and rook_to:
+            from_r, from_c = rook_from
+            to_r, to_c = rook_to
+            # Move the rook back to its original square
+            # First, figure out what piece is currently at rook_to
+            current_piece = self.board[to_r][to_c]
+            self.board[from_r][from_c] = current_piece if current_piece != '--' else '--'
+            self.board[to_r][to_c] = captured
         
         # Switch turn back
         self.turn = 'black' if self.turn == 'white' else 'white'
@@ -697,21 +761,24 @@ class ChessGame:
                 piece_color_prefix = piece[0]
                 # Complete the promotion - update the piece on the promotion square
                 pr, pc = self.promotion_to_sq
-                if piece_type in 'qrbk':
-                    # User clicked a valid promotion piece type
-                    self.board[pr][pc] = piece_color_prefix + self.promotion_piece
-                    self.promoting = False
-                    promoted_name = PIECE_NAMES.get(
-                        piece_color_prefix + self.promotion_piece.upper(), self.promotion_piece
-                    )
-                    self.message = f"Promoted to {promoted_name}"
-                elif piece_type == 'p':
-                    # User clicked the pawn itself - complete promotion to Queen
-                    self.board[pr][pc] = piece_color_prefix + 'q'
-                    self.promoting = False
-                    self.message = "Promoted to Queen"
+                # Map clicked piece type to promotion piece
+                if piece_type == 'q':
+                    self.promotion_piece = 'q'
+                elif piece_type == 'r':
+                    self.promotion_piece = 'r'
+                elif piece_type == 'b':
+                    self.promotion_piece = 'b'
+                elif piece_type == 'k':
+                    self.promotion_piece = 'k'
                 else:
-                    self.message = "Invalid promotion piece"
+                    # Fall back to default (Queen) for any other piece type
+                    self.promotion_piece = 'q'
+                self.board[pr][pc] = piece_color_prefix + self.promotion_piece.upper().upper()
+                self.promoting = False
+                promoted_name = PIECE_NAMES.get(
+                    piece_color_prefix + self.promotion_piece.upper(), self.promotion_piece
+                )
+                self.message = f"Promoted to {promoted_name}"
             else:
                 self.message = "Click on a piece to promote to"
             return
@@ -734,19 +801,7 @@ class ChessGame:
                 if self.selected_square is not None:
                     # Try to make a move to this square
                     if square in self.legal_moves:
-                        # Check if pawn promotion
-                        moving_piece = self.board[self.selected_square[0]][self.selected_square[1]]
-                        moving_type = moving_piece[1]
-                        if moving_type == 'p':
-                            if (self.get_piece_color(moving_piece) == 'white' and row == 0) or (self.get_piece_color(moving_piece) == 'black' and row == 7):
-                                # Start promotion process - don't make move yet
-                                self.promoting = True
-                                self.promotion_piece = 'q'
-                                # Don't select the square or set legal moves
-                                self.selected_square = None
-                                self.legal_moves = []
-                                self.message = "Pawn promotion - choose piece"
-                                return
+                        # Check if pawn promotion (make_move will set promoting state)
                         self.make_move(self.selected_square, square)
                     else:
                         # Deselect since the move is invalid
