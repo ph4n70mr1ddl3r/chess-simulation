@@ -27,7 +27,7 @@ PIECE_NAMES = {
 }
 
 # Move types for promotion
-PROMOTION_PIECES = ['q', 'r', 'b', 'k']  # Queen, Rook, Bishop, Knight
+PROMOTION_PIECES = ['q', 'r', 'b', 'n']  # Queen, Rook, Bishop, Knight
 
 
 # Initial board setup
@@ -122,11 +122,12 @@ def is_square_attacked(board, row, col, color):
 
 def is_in_check(board, color):
     """Check if the king of the given color is in check."""
-    # Find the king's position
+    # Find the king's position (board stores 'wK' / 'bK', not 'whiteK' / 'blackK')
     king_row, king_col = None, None
+    king_piece = 'wK' if color == 'white' else 'bK'
     for r in range(8):
         for c in range(8):
-            if board[r][c] == f'{color}K':
+            if board[r][c] == king_piece:
                 king_row, king_col = r, c
                 break
         if king_row is not None:
@@ -567,6 +568,7 @@ class ChessGame:
         self.board[from_row][from_col] = '--'
         
         # Handle castling: if king moves 2 squares, also move the rook
+        rook_piece = None
         rook_moved = False
         rook_from = None
         rook_to = None
@@ -598,7 +600,8 @@ class ChessGame:
             'promoted_from': None,
             'rook_from': rook_from,
             'rook_to': rook_to,
-            'rook_moved': rook_moved
+            'rook_moved': rook_moved,
+            'rook_piece': rook_piece if rook_moved else None
         }
         self.move_history.append(undo_info)
         
@@ -715,10 +718,8 @@ class ChessGame:
             from_r, from_c = rook_from
             to_r, to_c = rook_to
             # Move the rook back to its original square
-            # First, figure out what piece is currently at rook_to
-            current_piece = self.board[to_r][to_c]
-            self.board[from_r][from_c] = current_piece if current_piece != '--' else '--'
-            self.board[to_r][to_c] = captured
+            self.board[from_r][from_c] = rook_piece
+            self.board[to_r][to_c] = '--'
         
         # Switch turn back
         self.turn = 'black' if self.turn == 'white' else 'white'
@@ -744,6 +745,13 @@ class ChessGame:
         self.game_over = False
         self.message = ""
         self.move_history = []
+        self.promoting = False
+        self.promotion_piece = 'q'  # Piece to promote to ('q', 'r', 'b', 'n')
+        self.promotion_to_sq = None  # Target square for pawn promotion
+        # Castling tracking
+        self.king_has_moved = {'white': False, 'black': False}
+        self.rook_has_moved = {'white': {'king': False, 'queen': False},
+                                 'black': {'king': False, 'queen': False}}
     
     def handle_click(self, pos):
         """Handle mouse click."""
@@ -754,29 +762,31 @@ class ChessGame:
         row, col = square
         
         if self.promoting:
-            # Promotion in progress - select promotion piece
+            # Promotion in progress - choose promotion piece by clicking
+            # on an existing piece (its type determines the promotion piece)
             piece = self.board[row][col]
             if piece != '--':
-                piece_type = piece[1].lower()
-                piece_color_prefix = piece[0]
-                # Complete the promotion - update the piece on the promotion square
+                # The pawn is still on the promotion square; its color
+                # determines the promoted piece's color
                 pr, pc = self.promotion_to_sq
-                # Map clicked piece type to promotion piece
-                if piece_type == 'q':
-                    self.promotion_piece = 'q'
-                elif piece_type == 'r':
-                    self.promotion_piece = 'r'
-                elif piece_type == 'b':
-                    self.promotion_piece = 'b'
-                elif piece_type == 'k':
-                    self.promotion_piece = 'k'
+                pawn = self.board[pr][pc]
+                if pawn not in ('--',) and pawn[0] in ('w', 'b'):
+                    color_prefix = pawn[0]
                 else:
-                    # Fall back to default (Queen) for any other piece type
+                    # Fallback: use current turn
+                    color_prefix = 'w' if self.turn == 'white' else 'b'
+                # Map the clicked piece type to a promotion piece type
+                piece_type = piece[1].lower()
+                if piece_type in PROMOTION_PIECES:
+                    self.promotion_piece = piece_type
+                else:
+                    # Default to Queen
                     self.promotion_piece = 'q'
-                self.board[pr][pc] = piece_color_prefix + self.promotion_piece.upper().upper()
+                # Replace the pawn with the promoted piece
+                self.board[pr][pc] = color_prefix + self.promotion_piece.upper()
                 self.promoting = False
                 promoted_name = PIECE_NAMES.get(
-                    piece_color_prefix + self.promotion_piece.upper(), self.promotion_piece
+                    color_prefix + self.promotion_piece.upper(), self.promotion_piece
                 )
                 self.message = f"Promoted to {promoted_name}"
             else:
